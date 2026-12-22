@@ -1,0 +1,8 @@
+[project]
+name = "dorm-plant-monitor"
+version = "0.1.0"
+description = "訂閱 ESP32 的 DHT11 溫濕度，顯示預警並存成 CSV"
+requires-python = ">=3.12"
+dependencies = [
+    "paho-mqtt>=2.1",
+]
