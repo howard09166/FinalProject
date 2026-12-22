@@ -1,0 +1,12 @@
+# 機密設定（不可上傳）
+wifi_config.py
+secrets.py
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 系統檔
+.DS_Store
+Thumbs.db
