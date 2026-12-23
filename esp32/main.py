@@ -1,62 +1,54 @@
-import network
 import time
-import json
-import ssl
-import dht
-from machine import Pin
-from umqtt.simple import MQTTClient
-from wifi_config import WIFI_SSID, WIFI_PW, MQTT_BROKER, MQTT_USER, MQTT_PW
+from wifi_config import WIFI_SSID, WIFI_PW
+from sensor import read_dht11, check_status
+from connection import connect_wifi, sync_time, now_text
 
-TOPIC = b"D1546572/aita/esp32/dht11"
-CLIENT_ID = "D1546572-esp32"
-
-sensor = dht.DHT11(Pin(4))
-wifi = network.WLAN(network.STA_IF)
+LOG_FILE = "esp32_log.csv"
+READ_INTERVAL = 10  # 每 10 秒讀取一次
 
 
-def connect_wifi():
-    wifi.active(True)
-    wifi.connect(WIFI_SSID, WIFI_PW)
-    for i in range(30):
-        if wifi.isconnected():
-            print("WiFi 連線成功:", wifi.ifconfig())
-            return True
-        time.sleep(1)
-    print("WiFi 連線失敗，請檢查 wifi_config.py")
-    return False
+def save_record(record):
+    """把一筆紀錄加到 ESP32 快閃記憶體的 CSV 檔。
 
-
-def connect_mqtt():
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.verify_mode = ssl.CERT_NONE
-    client = MQTTClient(CLIENT_ID, MQTT_BROKER, port=8883,
-                        user=MQTT_USER, password=MQTT_PW, ssl=context)
+    參數 record：含 time、temperature、humidity、status 的 dict
+    回傳：寫入成功回傳 True，失敗回傳 False
+    """
     try:
-        client.connect()
-        print("MQTT 連線成功")
-        return client
-    except Exception as e:
-        print("MQTT 連線失敗:", e)
-        return None
+        try:
+            open(LOG_FILE).close()
+        except OSError:
+            # 檔案還不存在，先寫入標題列
+            with open(LOG_FILE, "w") as file:
+                file.write("time,temperature,humidity,status\n")
+        with open(LOG_FILE, "a") as file:
+            file.write("{},{},{},{}\n".format(record["time"], record["temperature"],
+                                             record["humidity"], record["status"]))
+        return True
+    except OSError as error:
+        print("寫入紀錄失敗:", error)
+        return False
 
 
 def main():
-    if not connect_wifi():
-        return
-    client = connect_mqtt()
-    if client is None:
-        return
+    # 有網路時校正時間；沒有網路也照樣量測，只是時間不準
+    if connect_wifi(WIFI_SSID, WIFI_PW):
+        sync_time()
 
     while True:
-        try:
-            sensor.measure()
-            data = {"t": sensor.temperature(), "h": sensor.humidity()}
-            payload = json.dumps(data)
-            client.publish(TOPIC, payload, qos=1)
-            print("publish:", payload)
-        except Exception as e:
-            print("發生錯誤:", e)
-        time.sleep(10)
+        reading = read_dht11()
+        if reading is None:
+            print("DHT11 讀取失敗，請檢查接線")
+        else:
+            record = {
+                "time": now_text(),
+                "temperature": reading["temperature"],
+                "humidity": reading["humidity"],
+                "status": check_status(reading),
+            }
+            print("{}  溫度 {} °C  濕度 {} %  {}".format(
+                record["time"], record["temperature"], record["humidity"], record["status"]))
+            save_record(record)
+        time.sleep(READ_INTERVAL)
 
 
 main()
